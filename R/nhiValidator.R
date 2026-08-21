@@ -10,7 +10,8 @@ nhi_env <- new.env(emptyenv())
 
 # define values for 24 letters (excluding I and O) and 10 digits:
 nhi_env$lookup = c(1:24, 0:9)
+nhi_env$letters <- LETTERS  |> setdiff(c('I','O'))
+nhi_env$numbers <- 0:9 |> as.character()
 
 # to look up values by name:
-names(nhi_env$lookup) =
-    strsplit('ABCDEFGHJKLMNPQRSTUVWXYZ0123456789', split =  '')[[1]]
+names(nhi_env$lookup) = c(nhi_env$letters,nhi_env$numbers)
