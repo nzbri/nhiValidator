@@ -1,48 +1,3 @@
-# Conduct internal validity check of an NHI.
-#
-# This hidden function checks only one scalar value. See the exported,
-# vector-safe nhi_valid() function for documentation.
-#
-.is_valid_nhi <- function(nhi, nhi_type = 'original format') {
-
-    checksum = 0
-    nhi = toupper(nhi)
-    characters = strsplit(nhi, split = '')[[1]][1:7]
-
-    if (nhi_type == 'original format') {
-        modulus = 11
-    } else {
-        modulus = 24 # for revised format
-    }
-
-    # multiply each character's looked-up numeric value by its reversed
-    # position in the string (ie multiply the 1st by 7, the 2nd by 6, etc):
-    for (j in 7:2) {
-        checksum = (nhi_env$lookup[characters[8 - j]] * j) + checksum
-    }
-
-    checksum = checksum %% modulus
-    if (checksum == 0) { # defined to be incorrect
-        return(FALSE)
-    } else {
-        checksum = (modulus - checksum)
-
-        if (nhi_type == 'original format') {
-            # change 10 to 0, otherwise left unchanged:
-            checksum = as.character(checksum %% 10)
-        } else {
-            # in the new format, convert it to a letter:
-            checksum = names(nhi_env$lookup)[checksum]
-        }
-
-        # compare to the final check digit:
-        if (checksum == characters[7]) {
-            return(TRUE)
-        } else {
-            return(FALSE)
-        }
-    }
-}
 
 #' Conduct internal validity check of an NHI.
 #'
@@ -57,6 +12,9 @@
 #' them as invalid (almost certainly the right choice in real-world
 #' situations).
 #'
+#' @param error_if_invalid If any value is an invalid NHI, option to throw 
+#' an error and list the problem indexes
+#' 
 #' @return \code{TRUE} if the format is correct and the final check digit
 #' matches the calculated value, \code{FALSE} otherwise.
 #'
@@ -70,29 +28,69 @@
 #' nhi_valid('ZZZ00AX') # FALSE in real-world situations
 #'
 #' @export
-nhi_valid <- function(nhi, allow_test_cases = FALSE) {
 
-    # allow for more than one value to be processed:
-    n = length(nhi)
-    result = rep(NA, n) # create a same-length vector to return
+nhi_valid <- function(
+    nhis, 
+    nhi_type = 'original format',
+    allow_test_cases = FALSE,
+    error_if_invalid = FALSE) {
+    
+    checksum = 0
+    
+    sum_first_six_nhi_characters <- function(x){
+      sum(
+        nhi_env$lookup[x[-length(x)]]*(7:2)
+      )
+    }
+    
+    nhis = toupper(nhis)
+    nhi_df <- data.frame(nhis = nhis)
+    # nhi_format takes care of steps 1-3
+    nhi_df$type <- nhi_format(nhi_df$nhis,allow_test_cases = allow_test_cases)
+    nhi_df$characters <- strsplit(nhi_df$nhis, split = '')
+    nhi_df$characters[is.na(nhi_df$characters)] <- list(rep(NA_character_,7))
+    
+  
+    nhi_df$modulo <- c(    
+      'original format' = 11,
+      'revised format' = 23
+    )[nhi_df$type]
+    
+    nhi_df$last_character <- 
+      lapply(nhi_df$characters,\(x)tail(x,n=1)) |> 
+      unlist()
+    
+    nhi_df$checksum <- nhi_env$lookup[nhi_df$last_character]
 
-    for (i in 1:n) {
-
-        # check if empty:
-        if (is.na(nhi[i])) {
-            result[i] = NA
-
-        } else {
-            # check for the basic sequential structure of valid letters and digits:
-            nhi_type = nhi_format(nhi[i], allow_test_cases = allow_test_cases)
-
-            if (nhi_type == 'original format' | nhi_type == 'revised format') {
-                result[i] = .is_valid_nhi(nhi[i], nhi_type) # TRUE or FALSE
-            } else { # was invalid format:
-                result[i] = FALSE
-            }
-            }
+    nhi_df$sumtocheck <- 
+      lapply(
+        nhi_df$characters,
+        sum_first_six_nhi_characters
+        ) |> unlist()
+    
+    nhi_df$is_valid <- 
+      nhi_df$checksum == 
+      (nhi_df$modulo - (nhi_df$sumtocheck %% nhi_df$modulo))
+    
+    if(error_if_invalid){
+      if(any(!nhi_df$is_valid)){
+        
+        invalid_indices <- which(!nhi_df$is_valid)
+        truncated <- ifelse(
+          length(invalid_indices)>10,
+          paste(paste(invalid_indices[1:10],collapse = ', '),'...'),
+          paste(invalid_indices,collapse = ", ")
+        )
+        
+        stop(paste0(
+          'Invalid NHI(s) in ',length(invalid_indices),' row(s): ',
+          truncated
+          )
+        )
+      }
     }
 
-    return(result)
+       return(nhi_df$is_valid)
 }
+
+
